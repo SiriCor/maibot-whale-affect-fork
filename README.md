@@ -1,8 +1,10 @@
 # 心情与好感度 · MaiBot 插件
 
-每日心情、每用户好感、短期反应、关系语气和表情建议。插件只影响表达，不训练模型。
+本分支基于 [上游 0.3.0](https://github.com/idonotl/maibot-whale-affect)，于 2026-12-23 增加了可选的[话题即时感受](docs/CONFIGURATION.md#moment)。保留原作者署名、插件 ID 与 GPL-3.0-or-later 许可。请勿与同 ID 的上游版本同时加载。
 
-> 首次开源预发布，版本 0.3.0。尚未在所有宿主版本及系统实测；不是 DeepSeek 官方插件。
+默认关闭。开启后，模型可以根据已有的人格和眼前的话题决定自己在意什么，以及是否适合接话。无需新增模型服务。
+
+> 开发版 0.4.0。尚未在所有宿主版本及系统实测；不是 DeepSeek 官方插件。
 
 ## 快速开始
 
@@ -14,7 +16,7 @@
 6. 重启或通过宿主支持的方式重新加载插件，在插件页查看状态和错误。先用隔离测试会话，不要在大群直接测试自动发送。
 
 ```sh
-git clone https://github.com/idonotl/maibot-whale-affect.git <宿主插件目录>/whale-affect
+git clone -b feature/topic-reactions https://github.com/SiriCor/maibot-whale-affect-fork.git <宿主插件目录>/whale-affect
 # 在克隆后的插件目录、宿主 Python 环境执行
 python -m pip install -r requirements.txt
 ```

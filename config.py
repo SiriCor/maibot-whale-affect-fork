@@ -1,7 +1,7 @@
 """小鲸鱼心情与好感度插件的配置模型。
 
 配置分区与默认值严格对应技术路线附录 C：
-plugin / mood / affinity / reactions / scoring / classifier / privacy / admin。
+plugin / mood / affinity / reactions / scoring / classifier / privacy / admin / moment。
 所有字段都必须有默认值，否则 Runner 无法生成默认配置文件。
 """
 
@@ -28,7 +28,7 @@ class PluginSectionConfig(PluginConfigBase):
         json_schema_extra={"label": "影子模式", "order": 1},
     )
     config_version: str = Field(
-        default="0.3.0",
+        default="0.4.0",
         description="配置结构版本，缺少或被清空时插件拒绝启用",
         json_schema_extra={"label": "配置版本", "order": 2, "disabled": True},
     )
@@ -466,6 +466,20 @@ class AdminSectionConfig(PluginConfigBase):
     )
 
 
+class MomentSectionConfig(PluginConfigBase):
+    """只影响当前话题的即时反应，不改变长期好感。"""
+
+    __ui_label__ = "即时感受"
+    __ui_icon__ = "heart"
+    __ui_order__ = 8
+
+    enabled: bool = Field(default=False, description="依据当前话题和已知人格提示即时感受")
+    planner: bool = Field(default=True, description="让兴趣轻微影响主动接话意愿")
+    locale: str = Field(default="zh-CN", description="即时提示语言：zh-CN / en-US / ja-JP")
+    carry_seconds: int = Field(default=60, ge=0, le=120, description="同人引用上一条消息时允许延续的秒数，0 关闭")
+    cues: List[str] = Field(default_factory=list, description="每项为 标签:话题关键词，支持情绪标签或 high / low")
+
+
 class WhaleAffectConfig(PluginConfigBase):
     """小鲸鱼心情与好感度完整配置。"""
 
@@ -477,6 +491,7 @@ class WhaleAffectConfig(PluginConfigBase):
     classifier: ClassifierSectionConfig = Field(default_factory=ClassifierSectionConfig)
     privacy: PrivacySectionConfig = Field(default_factory=PrivacySectionConfig)
     admin: AdminSectionConfig = Field(default_factory=AdminSectionConfig)
+    moment: MomentSectionConfig = Field(default_factory=MomentSectionConfig)
 
 
 def validate_config_sections(config: WhaleAffectConfig) -> List[str]:

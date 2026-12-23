@@ -34,6 +34,7 @@ from . import models
 from .config import WhaleAffectConfig, validate_config_sections
 from .engine import AffectEngine, LocalClock, build_engine_config, describe_snapshot
 from .models import AffectEvent, Classification, EngineConfig, NormalizedMessage, Snapshot
+from .moment import MomentGuide
 from .repository import AffectRepository, SqliteStateStorage, create_storage
 from .reply_echo import REPEAT_REQUEST, ReplyEcho
 
@@ -87,6 +88,7 @@ class WhaleAffectPlugin(MaiBotPlugin):
         self._repository: Optional[AffectRepository] = None
         self._storage: Optional[SqliteStateStorage] = None
         self._engine: Optional[AffectEngine] = None
+        self._moment: Optional[MomentGuide] = None
         self._rules = RulesClassifier()
         self._reply_echo = ReplyEcho()
         self._identities: "OrderedDict[Tuple[str, str], NormalizedMessage]" = OrderedDict()
@@ -258,7 +260,9 @@ class WhaleAffectPlugin(MaiBotPlugin):
             return
 
         try:
+            moment = await self._load_moment(config)
             await asyncio.to_thread(self._start_backend, config)
+            self._moment = moment
         except Exception as exc:  # noqa: BLE001 - 启动失败不能让 Runner 崩溃
             self._startup_error = str(exc)
             logger.exception(f"whale-affect: 状态后端启动失败：{exc}")
@@ -283,6 +287,7 @@ class WhaleAffectPlugin(MaiBotPlugin):
         self._repository = None
         self._storage = None
         self._engine = None
+        self._moment = None
         self._identities.clear()
         self._session_speaker.clear()
         self._engagement.clear()
@@ -321,10 +326,18 @@ class WhaleAffectPlugin(MaiBotPlugin):
             await self.on_unload()
             return
 
+        try:
+            moment = await self._load_moment(config)
+        except (OSError, ValueError, KeyError) as exc:
+            self._moment = None
+            logger.error(f"whale-affect: 即时感受配置无效，已停止该项注入：{exc}")
+            return
+
         if self._engine is not None:
             try:
                 await self._stop_semantic()
                 await asyncio.to_thread(self._rebuild_engine, config)
+                self._moment = moment
                 self._semantic = SemanticClassifier(self._generate_semantic, SemanticSettings.from_section(config.classifier))
             except Exception as exc:  # noqa: BLE001 - 热重载失败保留旧参数
                 logger.warning(f"whale-affect: 重建引擎失败，继续使用旧参数：{exc}")
@@ -332,6 +345,7 @@ class WhaleAffectPlugin(MaiBotPlugin):
 
         try:
             await asyncio.to_thread(self._start_backend, config)
+            self._moment = moment
             self._semantic = SemanticClassifier(self._generate_semantic, SemanticSettings.from_section(config.classifier))
         except Exception as exc:  # noqa: BLE001
             logger.exception(f"whale-affect: 配置更新后启动失败：{exc}")
@@ -391,6 +405,21 @@ class WhaleAffectPlugin(MaiBotPlugin):
             self._note_error("capture_accepted_messages", exc)
         return {"action": "continue"}
 
+    @staticmethod
+    async def _load_moment(config: WhaleAffectConfig) -> Optional[MomentGuide]:
+        if config.moment.enabled:
+            return await asyncio.to_thread(MomentGuide, config.moment)
+        return None
+
+    def _moment_hint(self, payload: Dict[str, Any], *, planning: bool) -> str:
+        if self._moment is None or self._engine is None:
+            return ""
+        return self._moment.render(
+            self._accepted_identities.values(), str(payload.get("session_id") or "").strip(),
+            "" if planning else str(payload.get("reply_message_id") or "").strip(),
+            self._engine.clock.now_utc(), planning=planning,
+        )
+
     @HookHandler(
         "maisaka.planner.before_request",
         name="ground_planner_facts",
@@ -411,6 +440,11 @@ class WhaleAffectPlugin(MaiBotPlugin):
                 isinstance(item, dict)
                 and str((item.get("meta") or {}).get("item_id", "")).startswith(style_guard.PLANNER_ITEM_PREFIX)
             )]
+            guidance = style_guard.planner_prompt()
+            if config.moment.enabled:
+                hint = self._moment_hint(kwargs, planning=True)
+                if hint:
+                    guidance += "\n" + hint
             updated["items"].append({
                 "item_type": "UserMessageItem",
                 "meta": {
@@ -418,7 +452,7 @@ class WhaleAffectPlugin(MaiBotPlugin):
                     "logical_turn_id": None,
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 },
-                "parts": [{"type": "text", "text": style_guard.planner_prompt()}],
+                "parts": [{"type": "text", "text": guidance}],
             })
             return {"action": "continue", "modified_kwargs": updated}
         except Exception as exc:
@@ -448,6 +482,10 @@ class WhaleAffectPlugin(MaiBotPlugin):
 
         try:
             block = await asyncio.wait_for(self._build_block(kwargs), timeout=_REPLYER_BUDGET_SECONDS)
+            if block and self._moment:
+                hint = self._moment_hint(kwargs, planning=False)
+                if hint:
+                    block = block.removesuffix(prompt_builder.BLOCK_END) + hint + "\n" + prompt_builder.BLOCK_END
         except asyncio.TimeoutError:
             self._get_logger().warning("whale-affect: 生成提示块超出预算，本轮使用原提示词")
             return {"action": "continue"}

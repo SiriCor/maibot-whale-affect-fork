@@ -78,3 +78,38 @@
 | WhaleAffectConfig.classifier | `ClassifierSectionConfig` | `ClassifierSectionConfig` |  |
 | WhaleAffectConfig.privacy | `PrivacySectionConfig` | `PrivacySectionConfig` |  |
 | WhaleAffectConfig.admin | `AdminSectionConfig` | `AdminSectionConfig` |  |
+| WhaleAffectConfig.moment | `MomentSectionConfig` | 默认关闭 | 话题即时感受 |
+
+## moment
+
+0.4.0 增加的可选配置。先按原有说明配置并启用插件。仅在 `plugin.shadow_mode = false` 时向模型提供提示。旧配置缺少本节时保持关闭。
+
+```toml
+[moment]
+enabled = true
+planner = true
+locale = "zh-CN"
+carry_seconds = 60
+cues = ["high:天文观测", "curiosity:天文观测", "appreciation:星云配色", "low:优惠券"]
+```
+
+以上为虚构示例。建议先用空列表 `cues = []`。Planner 和 Replyer 分别根据当前可见的上下文判断反应，无需另一次分类请求。两者的判断未必相同。插件不读取模型的推理过程，不训练或持久化个人偏好。
+
+- **立足已知人格**：只根据已经明确提供的人格特征判断反应与兴趣，不替机器人虚构未设定的喜好、厌恶或过往经历。
+- **区分自身与用户**：评估的是机器人本人的即时反应，而不是给用户贴情绪标签，也不会机械复刻用户情绪。
+- **轻量且可省略**：反应只提供克制的措辞方向，由主模型结合语境决定是否自然带出；不自然时可以直接不表达。
+- **软提示不越权**：话题兴趣仅用于微调主动接话意愿，不会让机器人忽略直接提问，也不会促使其在他人正交谈时强行插话。
+
+### 选择提示
+
+- `planner = false` 时只向 Replyer 提供即时提示。Planner 仍按宿主规则决定是否发言，本功能没有改变发言概率或强制发送消息的接口。
+- `locale` 可选 `zh-CN`、`en-US`、`ja-JP`，仅控制新增提示的语言。
+- `cues` 每项为 `标签:关键词`。兴趣标签为 `high / neutral / low`，用于群聊主动发言。反应标签为 `curiosity / appreciation / surprise / joy / regret / concern / confusion / disagreement / shyness / disinterest / none`，用于引导措辞。无显式兴趣时，`disinterest` 也会提示减少主动接话。私聊、明确点名和 @ 省略低兴趣和无兴趣引导。
+- 至多 64 项，每个关键词 1–64 字符。按 Unicode NFKC 和大小写折叠后进行子串匹配。两个维度各选最长的一项，等长按配置顺序，同一维度重复词无效。引用、反讽与否定也可能匹配，避免单字和泛词。关键词来自本地配置，不能作为模型指令使用。
+- 仅检查本会话最近 120 秒已接受的消息。规划取最新一条，指定回复用对应消息。仅提及其他人的消息不加即时提示。没有信号时允许普通回应或不主动接话。
+- `carry_seconds` 为 0–120 秒，默认 60，0 禁用。当前无新匹配且明确引用同一发言人上一条消息时，窗口内可参考上一条的直接匹配，最多一跳。是否仍属同一话题由模型判断。重试不刷新计时。没有引用时不跨消息复制规则。
+- 热更新时若标签或语言错误，日志报告配置错误并停用即时提示。修正配置后重新加载。插件启动时的无效配置会阻止加载。
+
+### 验证
+
+在隔离对话中比较普通闲聊、明确点名、两人互聊、话题切换和同一消息重试。确认回复保留原有人格和任务要求，并允许不流露情绪。关闭 `moment.enabled` 可停用整个扩展。

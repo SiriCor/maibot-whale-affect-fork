@@ -187,10 +187,13 @@ class WebUIDeclarationTest(unittest.TestCase):
     def test_workspace_page_has_title(self) -> None:
         """workspace 页必须有标题，否则 schema 报错、这里再固化一次。"""
 
-        workspace = [page for page in self.extension.pages if page.placement == "workspace"]
-        self.assertEqual(len(workspace), 1)
-        self.assertEqual(workspace[0].id, "overview")
-        self.assertTrue(self.extension.workspace_title)
+        # Newer hosts normalize legacy workspace pages to sidebar on load.
+        workspace = [page["id"] for page in self.raw["pages"] if page.get("placement") == "workspace"]
+        self.assertEqual(workspace, ["overview"])
+        self.assertTrue(self.raw["workspace_title"])
+        overview = next(page for page in self.extension.pages if page.id == "overview")
+        self.assertIn(overview.placement, {"workspace", "sidebar"})
+        self.assertTrue(overview.title)
 
     def test_every_binding_hits_static_api(self) -> None:
         """Runner 注册时比对 ``(api, version)``，不一致会让整个插件注册失败。"""
